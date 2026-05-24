@@ -1,0 +1,8 @@
+*.exe
+__pycache__/
+*.pyc
+backend/build/
+backend/dist/
+.venv/
+*.log
+.DS_Store

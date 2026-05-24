@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: astock-backtest
+    env: python
+    buildCommand: cd backend && pip install -r requirements.txt
+    startCommand: cd backend && python server.py
+    plan: free

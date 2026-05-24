@@ -1,0 +1,9 @@
+{
+  "name": "A股回测系统",
+  "short_name": "A股回测",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f1117",
+  "theme_color": "#161823",
+  "icons": []
+}

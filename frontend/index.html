@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>A股回测系统</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="A股回测">
+<link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><rect width='180' height='180' rx='36' fill='%23161823'/><text x='90' y='115' text-anchor='middle' font-size='80'>📈</text></svg>">
+<meta name="theme-color" content="#161823">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/static/manifest.json">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #0f1117; color: #e0e0e0; min-height:100vh; font-size:15px;
+}
+
+/* 顶部导航 */
+.topbar {
+  background: linear-gradient(135deg, #1a1d2e 0%, #161823 100%);
+  border-bottom: 1px solid #2a2d3a;
+  padding: 14px 28px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.topbar h1 { font-size:22px; font-weight:700; color:#fff; letter-spacing:0.5px; }
+.topbar .mode-switch { display:flex; gap:4px; background:#1e2030; border-radius:8px; padding:3px; }
+.mode-btn {
+  padding: 9px 20px; font-size:15px; border:none; border-radius:6px; cursor:pointer;
+  font-weight:500; transition:all .2s;
+  background:transparent; color:#888;
+}
+.mode-btn.active { background:#3a6ff7; color:#fff; box-shadow: 0 2px 8px rgba(58,111,247,0.3); }
+.mode-btn:hover:not(.active) { color:#ccc; background:rgba(255,255,255,0.05); }
+
+/* 主布局 */
+.main-container {
+  display:flex; height:calc(100vh - 60px); overflow:hidden;
+}
+
+/* 左侧配置栏 */
+.sidebar {
+  flex: 0 0 16.666%; min-width:280px; max-width:400px;
+  background:#161823; border-right:1px solid #2a2d3a;
+  overflow-y:auto; padding:20px;
+}
+.sidebar::-webkit-scrollbar { width:6px; }
+.sidebar::-webkit-scrollbar-thumb { background:#2a2d3a; border-radius:3px; }
+
+.config-section {
+  margin-bottom:20px; padding:16px; background:#1a1d2e; border-radius:10px;
+  border: 1px solid #252838;
+}
+.config-section h3 {
+  font-size:14px; font-weight:600; color:#8b8fa3; margin-bottom:12px;
+  text-transform:uppercase; letter-spacing:1px;
+  display:flex; align-items:center; gap:6px;
+}
+.config-section h3 .icon { font-size:16px; }
+
+.input-group { margin-bottom:10px; }
+.input-group label {
+  display:block; font-size:13px; color:#8b8fa3; margin-bottom:4px; font-weight:500;
+}
+.input-group input, .input-group select, .input-group textarea {
+  width:100%; padding:9px 12px; background:#0f1117; border:1px solid #2a2d3a;
+  border-radius:6px; color:#e0e0e0; font-size:14px; outline:none; transition:border .2s;
+}
+.input-group input:focus, .input-group select:focus, .input-group textarea:focus {
+  border-color:#3a6ff7;
+}
+.input-group textarea {
+  resize:vertical; min-height:100px; font-family:monospace; font-size:12px;
+  line-height:1.6;
+}
+.input-row { display:flex; gap:8px; }
+.input-row .input-group { flex:1; }
+
+/* 指标规则卡片 */
+.rule-card {
+  background:#0f1117; border:1px solid #252838; border-radius:8px;
+  padding:14px; margin-bottom:12px; position:relative;
+}
+.rule-card .rule-header {
+  display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;
+}
+.rule-card .rule-title {
+  font-size:14px; font-weight:600; color:#fff;
+}
+.rule-card .rule-delete {
+  background:none; border:none; color:#888; cursor:pointer; font-size:18px;
+  padding:2px 6px; border-radius:4px;
+}
+.rule-card .rule-delete:hover { color:#ff4d4f; background:rgba(255,77,79,0.1); }
+.rule-subsection { margin-bottom:8px; }
+.rule-subsection h4 { font-size:11px; color:#8b8fa3; margin-bottom:6px; text-transform:uppercase; }
+.rule-item {
+  display:flex; gap:6px; align-items:center; margin-bottom:5px;
+}
+.rule-item select, .rule-item input {
+  padding:5px 8px; background:#161823; border:1px solid #2a2d3a;
+  border-radius:4px; color:#e0e0e0; outline:none;
+}
+.rule-item select:focus, .rule-item input:focus { border-color:#3a6ff7; }
+.rule-item .rule-cond { width:80px; }
+.rule-item .rule-val { width:70px; }
+.rule-item .rule-type { width:100px; }
+.rule-item button {
+  background:#ff4d4f22; border:none; color:#ff4d4f; cursor:pointer;
+  padding:4px 8px; border-radius:4px; font-size:11px;
+}
+
+.add-rule-btn {
+  width:100%; padding:9px; font-size:14px; background:transparent; border:1px dashed #3a6ff7;
+  border-radius:6px; color:#3a6ff7; cursor:pointer; transition:all .2s;
+}
+.add-rule-btn:hover { background:rgba(58,111,247,0.08); }
+
+/* 按钮 */
+.btn-primary {
+  width:100%; padding:13px; font-size:16px; background:linear-gradient(135deg, #3a6ff7, #5b4cf0);
+  border:none; border-radius:8px; color:#fff; font-weight:600;
+  cursor:pointer; transition:all .2s; letter-spacing:0.5px;
+}
+.btn-primary:hover { transform:translateY(-1px); box-shadow:0 4px 16px rgba(58,111,247,0.4); }
+.btn-primary:disabled { opacity:0.5; cursor:not-allowed; transform:none; }
+
+/* 导出按钮 */
+.export-btn {
+  padding: 7px 15px; font-size:13px; background:#1e2030; border:1px solid #3a6ff7;
+  border-radius:6px; color:#3a6ff7; cursor:pointer; font-weight:500;
+  transition:all .2s;
+}
+.export-btn:hover { background:#3a6ff7; color:#fff; }
+
+/* 右侧结果区 */
+.content {
+  flex:1; overflow-y:auto; padding:24px;
+}
+.content::-webkit-scrollbar { width:6px; }
+.content::-webkit-scrollbar-thumb { background:#2a2d3a; border-radius:3px; }
+
+.welcome-msg {
+  text-align:center; padding:80px 20px; color:#555;
+}
+.welcome-msg .big-icon { font-size:64px; margin-bottom:16px; }
+.welcome-msg h2 { font-size:20px; color:#666; margin-bottom:8px; }
+.welcome-msg p { font-size:14px; }
+
+/* 股票切换 tabs (组合模式) */
+.stock-tabs {
+  display:flex; gap:6px; margin-bottom:20px; overflow-x:auto; padding-bottom:4px;
+}
+.stock-tab {
+  padding:9px 16px; font-size:14px; background:#1a1d2e; border:1px solid #252838;
+  border-radius:6px; cursor:pointer; color:#888;
+  white-space:nowrap; transition:all .2s;
+}
+.stock-tab.active { background:#3a6ff7; border-color:#3a6ff7; color:#fff; }
+.stock-tab:hover:not(.active) { border-color:#3a6ff7; color:#ccc; }
+
+/* 结果卡片 */
+.result-card {
+  background:#1a1d2e; border:1px solid #252838; border-radius:12px;
+  padding:20px; margin-bottom:20px;
+}
+.result-card h3 { font-size:16px; color:#fff; margin-bottom:16px; display:flex; align-items:center; gap:8px; }
+
+/* 绩效统计 */
+.perf-grid {
+  display:grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap:12px; margin-bottom:20px;
+}
+.perf-item {
+  background:#0f1117; border:1px solid #252838; border-radius:8px;
+  padding:14px; text-align:center;
+}
+.perf-item .label { font-size:12px; color:#8b8fa3; margin-bottom:4px; }
+.perf-item .value { font-size:22px; font-weight:700; }
+.perf-item .value.positive { color:#ef4444; }
+.perf-item .value.negative { color:#10b981; }
+.perf-item .value.neutral { color:#e0e0e0; }
+
+/* 图表容器 */
+.chart-container {
+  position:relative; height:360px; margin-bottom:12px;
+}
+.chart-container canvas { width:100% !important; height:100% !important; }
+
+/* 交易明细表 */
+.trade-table {
+  width:100%; border-collapse:collapse; font-size:13px;
+}
+.trade-table th {
+  text-align:left; padding:10px 12px; background:#0f1117; color:#8b8fa3;
+  font-weight:500; border-bottom:1px solid #252838; position:sticky; top:0;
+}
+.trade-table td {
+  padding:8px 12px; border-bottom:1px solid #1e2030;
+}
+.trade-table tr:hover td { background:rgba(255,255,255,0.02); }
+.trade-type-buy { color:#ef4444; font-weight:600; }
+.trade-type-sell { color:#10b981; font-weight:600; }
+
+.table-wrapper { max-height:400px; overflow-y:auto; }
+.table-wrapper::-webkit-scrollbar { width:6px; }
+.table-wrapper::-webkit-scrollbar-thumb { background:#2a2d3a; border-radius:3px; }
+
+/* 加载动画 */
+.loading-overlay {
+  display:none; position:fixed; top:0; left:0; right:0; bottom:0;
+  background:rgba(15,17,23,0.8); z-index:100; justify-content:center;
+  align-items:center; flex-direction:column;
+}
+.loading-overlay.show { display:flex; }
+.spinner {
+  width:40px; height:40px; border:3px solid #2a2d3a; border-top-color:#3a6ff7;
+  border-radius:50%; animation:spin .8s linear infinite;
+}
+@keyframes spin { to{transform:rotate(360deg)} }
+.loading-text { margin-top:16px; color:#8b8fa3; font-size:14px; }
+
+/* 错误提示 */
+.error-msg {
+  background:rgba(255,77,79,0.1); border:1px solid #ff4d4f33;
+  border-radius:8px; padding:12px 16px; color:#ff4d4f; font-size:13px;
+  margin-bottom:16px;
+}
+
+/* 参数微调 */
+.param-row {
+  display:flex; gap:12px; margin-top:8px;
+}
+.param-row .input-group { flex:1; }
+
+/* 响应式 */
+@media (max-width:768px) {
+  .main-container { flex-direction:column; }
+  .sidebar { flex:auto; min-width:100%; max-width:100%; max-height:50vh; }
+  .ai-panel { flex:auto; min-width:100%; max-width:100%; max-height:40vh; }
+  .content { padding:16px; }
+}
+
+/* 股票搜索自动补全 */
+.stock-search-wrap { position:relative; }
+.stock-suggestions {
+  display:none; position:absolute; top:100%; left:0; right:0; z-index:50;
+  background:#1a1d2e; border:1px solid #3a6ff7; border-top:none;
+  border-radius:0 0 6px 6px; max-height:220px; overflow-y:auto;
+}
+.stock-suggestions.show { display:block; }
+.stock-suggestion-item {
+  padding:8px 12px; cursor:pointer; font-size:12px; border-bottom:1px solid #1e2030;
+  display:flex; justify-content:space-between;
+}
+.stock-suggestion-item:hover, .stock-suggestion-item.active { background:rgba(58,111,247,0.15); }
+.stock-suggestion-item .scode { color:#3a6ff7; font-weight:600; }
+.stock-suggestion-item .sname { color:#ccc; }
+
+/* 指标开关 */
+.indicator-toggle {
+  display:flex; align-items:center; gap:8px; margin-bottom:10px;
+  font-size:12px; color:#8b8fa3;
+}
+.indicator-toggle input[type=checkbox] { accent-color:#3a6ff7; }
+/* 组合汇总 */
+.combo-summary { background:linear-gradient(135deg, #1a1d2e, #1d2030); border:1px solid #3a6ff7; border-radius:10px; padding:16px; margin-bottom:16px; }
+.combo-summary h3 { font-size:14px; color:#3a6ff7; margin-bottom:10px; }
+.combo-summary-grid { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; }
+.combo-summary-item { background:#0f1117; border-radius:6px; padding:10px 14px; text-align:center; min-width:80px; }
+.combo-summary-item .label { color:#8b8fa3; font-size:10px; }
+.combo-summary-item .value { font-size:16px; font-weight:700; margin-top:2px; }
+/* AI */
+.ai-toggle-btn { padding:6px 14px; background:#1e2030; border:1px solid #3a6ff7; border-radius:6px; color:#3a6ff7; cursor:pointer; font-size:12px; font-weight:500; transition:all .2s; }
+.ai-toggle-btn:hover { background:#3a6ff7; color:#fff; }
+.ai-panel { flex: 0 0 16.666%; min-width:260px; max-width:500px; background:#161823; border-left:1px solid #2a2d3a; overflow-y:auto; display:none; flex-direction:column; position:relative; }
+.ai-panel.show { display:flex; }
+.ai-panel-header { padding:14px 16px; border-bottom:1px solid #2a2d3a; display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; color:#fff; }
+.ai-panel-close { background:none; border:none; color:#888; font-size:20px; cursor:pointer; padding:2px 8px; border-radius:4px; }
+.ai-panel-close:hover { color:#ff4d4f; background:rgba(255,77,79,0.1); }
+.ai-panel-body { padding:16px; flex:1; overflow-y:auto; font-size:14px; display:flex; flex-direction:column; }
+
+.ai-mode-switch { display:flex; gap:4px; margin-bottom:12px; background:#0f1117; border-radius:6px; padding:3px; }
+.ai-mode-btn { flex:1; padding:6px 0; border:none; border-radius:5px; cursor:pointer; font-size:13px; background:transparent; color:#888; transition:all .2s; }
+.ai-mode-btn.active { background:#3a6ff7; color:#fff; }
+.ai-mode-btn:hover:not(.active) { color:#ccc; }
+
+.ai-web-frame { flex:1; min-height:100px; background:#0f1117; border-radius:6px; overflow:hidden; margin-top:8px; }
+
+/* AI 面板拖拽调整宽度手柄 */
+.ai-resize-handle {
+  position:absolute; left:-4px; top:0; bottom:0; width:8px;
+  cursor:col-resize; z-index:10; background:transparent;
+}
+.ai-resize-handle:hover, .ai-resize-handle.dragging {
+  background:rgba(58,111,247,0.3);
+}
+.ai-quick-btns { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+.ai-qbtn { padding:6px 14px; background:#1e2030; border:1px solid #2a2d3a; border-radius:16px; color:#8b8fa3; cursor:pointer; font-size:12px; transition:all .2s; }
+.ai-qbtn:hover { border-color:#3a6ff7; color:#3a6ff7; }
+.ai-input-row { display:flex; gap:8px; margin-bottom:12px; }
+.ai-input-row input { flex:1; padding:9px 12px; font-size:14px; background:#0f1117; border:1px solid #2a2d3a; border-radius:6px; color:#e0e0e0; outline:none; }
+.ai-input-row input:focus { border-color:#3a6ff7; }
+.ai-send-btn { padding:9px 18px; background:#3a6ff7; border:none; border-radius:6px; color:#fff; cursor:pointer; font-size:13px; font-weight:500; }
+.ai-send-btn:hover { background:#5b4cf0; }
+.ai-response { background:#0f1117; border:1px solid #1e2030; border-radius:8px; padding:12px; font-size:14px; line-height:1.7; color:#ccc; flex:1; overflow-y:auto; min-height:200px; }
+.ai-response a { color:#3a6ff7; }
+.ai-response::-webkit-scrollbar { width:4px; }
+.ai-response::-webkit-scrollbar-thumb { background:#2a2d3a; border-radius:2px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <h1>📈 A股回测系统</h1>
+  <div class="mode-switch">
+    <button class="mode-btn active" onclick="switchMode('single', event)">📊 单标回测</button>
+    <button class="mode-btn" onclick="switchMode('combo', event)">📋 组合回测</button>
+    <button class="ai-toggle-btn" onclick="toggleAIPanel()" title="AI助手">AI助手</button>
+    </div>
+</div>
+
+<div class="main-container">
+  <!-- 左侧配置栏 -->
+  <div class="sidebar" id="sidebar">
+    <!-- 股票代码 -->
+    <div class="config-section" id="section-stock">
+      <h3><span class="icon">📌</span> 股票代码</h3>
+      <div class="input-group" id="single-stock-input">
+        <label>输入A股代码或名称</label>
+        <div class="stock-search-wrap">
+          <input type="text" id="stockCode" placeholder="输入代码或名称搜索..." value="600519" autocomplete="off" oninput="searchStock()" onfocus="searchStock()">
+          <div class="stock-suggestions" id="stockSuggestions"></div>
+        </div>
+      </div>
+      <div class="input-group" id="combo-stock-input" style="display:none;">
+        <label>输入股票代码（每行一个）</label>
+        <textarea id="stockCodeList" placeholder="600519&#10;000858&#10;000568&#10;601318">600519
+000858
+000568</textarea>
+      </div>
+    </div>
+
+    <!-- 回测区间 -->
+    <div class="config-section">
+      <h3><span class="icon">📅</span> 回测区间</h3>
+      <div class="input-row">
+        <div class="input-group">
+          <label>开始日期</label>
+          <input type="date" id="startDate" value="2020-01-01" min="2000-01-01">
+        </div>
+        <div class="input-group">
+          <label>结束日期</label>
+          <input type="date" id="endDate" value="2025-12-31" min="2000-01-01">
+        </div>
+      </div>
+    </div>
+
+    <!-- K线级别 -->
+    <div class="config-section">
+      <h3><span class="icon">📊</span> K线级别</h3>
+      <div class="input-group">
+        <select id="freqSelect">
+          <option value="daily">日线</option>
+          <option value="weekly">周线</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- 资金设置 -->
+    <div class="config-section">
+      <h3><span class="icon">💰</span> 资金设置</h3>
+      <div class="param-row">
+        <div class="input-group">
+          <label>初始资金 (元)</label>
+          <input type="number" id="initialCapital" value="50000" min="1000" step="1000">
+        </div>
+        <div class="input-group">
+          <label>底仓 (股，0=无底仓)</label>
+          <input type="number" id="baseShares" value="0" min="0" step="100">
+        </div>
+      </div>
+      <div class="param-row">
+        <div class="input-group">
+          <label>买入方式</label>
+          <select id="buyMode" onchange="switchBuyMode()">
+            <option value="fixed_shares">按固定股数</option>
+            <option value="layers">按资金层数</option>
+            <option value="ratio">按资金比例</option>
+          </select>
+        </div>
+        <div class="input-group" id="buyLayersGroup" style="display:none;">
+          <label>资金层数</label>
+          <input type="number" id="buyLayers" value="10" min="1" max="100" step="1">
+        </div>
+        <div class="input-group" id="buySharesGroup">
+          <label>每次买入股数</label>
+          <input type="number" id="buyShares" value="100" min="100" step="100">
+        </div>
+        <div class="input-group" id="buyRatioGroup" style="display:none;">
+          <label>买入比例</label>
+          <input type="number" id="buyRatio" value="0.3" min="0.05" max="1" step="0.05">
+        </div>
+      </div>
+      <div class="param-row">
+        <div class="input-group">
+          <label>卖出方式</label>
+          <select id="sellMode" onchange="switchSellMode()">
+            <option value="fixed_shares">按固定股数</option>
+            <option value="layers">按持仓层数</option>
+            <option value="ratio">按持仓比例</option>
+          </select>
+        </div>
+        <div class="input-group" id="sellLayersGroup" style="display:none;">
+          <label>卖出席位层数</label>
+          <input type="number" id="sellLayers" value="10" min="1" max="100" step="1">
+        </div>
+        <div class="input-group" id="sellSharesGroup">
+          <label>每次卖出股数</label>
+          <input type="number" id="sellShares" value="100" min="100" step="100">
+        </div>
+        <div class="input-group" id="sellRatioGroup" style="display:none;">
+          <label>卖出比例</label>
+          <input type="number" id="sellRatio" value="0.5" min="0.05" max="1" step="0.05">
+        </div>
+      </div>
+    </div>
+
+    <!-- 指标规则 -->
+    <div class="config-section">
+      <h3><span class="icon">📈</span> 指标规则</h3>
+      <div id="rulesContainer" style="max-height:360px;overflow-y:auto;scroll-behavior:smooth;">
+        <!-- 动态生成规则卡片 -->
+      </div>
+      <button class="add-rule-btn" onclick="addRule()">+ 新增指标规则</button>
+    </div>
+
+    <!-- 结果导出 -->
+    <div class="config-section" style="margin-top:16px;">
+      <h3><span class="icon">📤</span> 结果导出与推送</h3>
+      <div class="input-group">
+        <label>飞书机器人 Webhook URL（可选）</label>
+        <input type="text" id="feishuWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxxxx">
+      </div>
+    </div>
+
+    <!-- 开始回测 -->
+    <button class="btn-primary" id="runBtn" onclick="runBacktest()">🚀 开始回测</button>
+  </div>
+
+  <!-- 右侧结果区 -->
+  <div class="content" id="contentArea">
+    <div class="welcome-msg" id="welcomeMsg">
+      <div class="big-icon">📈</div>
+      <h2>配置回测参数后点击"开始回测"</h2>
+      <p>支持 RSI、KDJ、MACD 等多指标组合<br>日线/周线级别 · 单标/组合模式</p>
+    </div>
+    <div id="resultsContainer"></div>
+  </div>
+<!-- DeepSeek AI -->
+<div class="ai-panel" id="aiPanel">
+  <div class="ai-resize-handle" id="aiResizeHandle"></div>
+  <div class="ai-panel-header">
+    <span>AI 助手 (DeepSeek)</span>
+    <button class="ai-panel-close" onclick="toggleAIPanel()">x</button>
+  </div>
+  <div class="ai-panel-body">
+    <div class="ai-mode-switch">
+      <button class="ai-mode-btn active" onclick="switchAIMode('api')" id="aiModeApi">API 对话</button>
+      <button class="ai-mode-btn" onclick="switchAIMode('web')" id="aiModeWeb">网页内嵌</button>
+    </div>
+    <div id="aiApiSection">
+      <div class="ai-input-row">
+        <input type="password" id="aiApiKey" placeholder="DeepSeek API Key (自动保存)" style="padding:6px 8px;">
+      </div>
+      <div class="ai-input-row">
+        <input type="text" id="aiQueryInput" placeholder="输入问题后按回车..." onkeydown="if(event.key==='Enter')aiQuery()">
+        <button onclick="aiQuery()" class="ai-send-btn">发送</button>
+      </div>
+    </div>
+    <div id="aiWebSection" style="display:none;">
+      <p style="color:#8b8fa3;font-size:13px;margin-bottom:8px;">DeepSeek 网页版将在浏览器新标签页中打开</p>
+      <div class="ai-input-row">
+        <input type="text" id="aiWebQuery" placeholder="输入你想问的问题..." onkeydown="if(event.key==='Enter')openAIWeb()">
+        <button onclick="openAIWeb()" class="ai-send-btn">打开 DeepSeek</button>
+      </div>
+    </div>
+    <div class="ai-response" id="aiResponse">
+      <p style="color:#8b8fa3;">输入 DeepSeek API Key 即可对话，或切换到「网页内嵌」模式。</p>
+    </div>
+  </div>
+</div>
+
+
+</div>
+
+<!-- 加载动画 -->
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="spinner"></div>
+  <div class="loading-text">正在运行回测...</div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
