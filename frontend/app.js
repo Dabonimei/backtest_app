@@ -11,10 +11,20 @@ let klineChart = null;
 
 // ==================== 模式切换 ====================
 
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('sidebarOverlay').classList.toggle('show');
+}
+
 function switchMode(mode, evt) {
   currentMode = mode;
   document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
   evt.target.classList.add('active');
+  // 手机上切换模式后关闭侧边栏
+  if (window.innerWidth <= 768) {
+    document.getElementById('sidebar').classList.remove('open');
+    document.getElementById('sidebarOverlay').classList.remove('show');
+  }
 
   document.getElementById('single-stock-input').style.display = mode === 'single' ? '' : 'none';
   document.getElementById('combo-stock-input').style.display = mode === 'combo' ? '' : 'none';

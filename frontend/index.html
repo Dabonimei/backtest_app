@@ -237,11 +237,118 @@ body {
 .param-row .input-group { flex:1; }
 
 /* 响应式 */
+/* 汉堡菜单按钮（桌面端隐藏） */
+.hamburger { display:none; }
+.sidebar-overlay { display:none; }
+
 @media (max-width:768px) {
-  .main-container { flex-direction:column; }
-  .sidebar { flex:auto; min-width:100%; max-width:100%; max-height:50vh; }
-  .ai-panel { flex:auto; min-width:100%; max-width:100%; max-height:40vh; }
-  .content { padding:16px; }
+  /* 汉堡菜单 */
+  .hamburger {
+    display:block; background:none; border:none; color:#fff;
+    font-size:24px; cursor:pointer; padding:4px 8px; line-height:1;
+  }
+
+  /* 顶部栏 */
+  .topbar { padding:10px 14px; }
+  .topbar h1 { font-size:16px; }
+  .mode-btn { padding:7px 12px; font-size:12px; }
+
+  /* 主布局堆叠 */
+  .main-container { flex-direction:column; position:relative; height:calc(100vh - 52px); }
+
+  /* 侧边栏 - 抽屉式 */
+  .sidebar {
+    position:fixed; top:0; left:-100%; width:85vw; max-width:360px;
+    height:100%; z-index:100; transition:left 0.3s ease;
+    padding:12px; border-right:1px solid #2a2d3a;
+    flex:none; min-width:auto; max-width:360px;
+  }
+  .sidebar.open { left:0; }
+
+  /* 遮罩层 */
+  .sidebar-overlay {
+    display:none; position:fixed; top:0; left:0; width:100%; height:100%;
+    background:rgba(0,0,0,0.5); z-index:99;
+  }
+  .sidebar-overlay.show { display:block; }
+
+  /* 内容区 */
+  .content { padding:12px; width:100%; }
+  .content::-webkit-scrollbar { width:0; }
+
+  /* AI 面板 - 底部弹出 */
+  .ai-panel {
+    position:fixed; bottom:0; left:0; width:100%; height:55vh;
+    z-index:101; border-radius:12px 12px 0 0;
+    border-left:none; border-top:1px solid #2a2d3a;
+    flex:none; min-width:auto; max-width:100%;
+  }
+  .ai-resize-handle { display:none; }
+  .ai-mode-btn { font-size:11px; padding:5px 0; }
+
+  /* 绩效网格 - 3列 */
+  .perf-grid { grid-template-columns: repeat(3, 1fr); gap:8px; }
+  .perf-item { padding:10px 8px; }
+  .perf-item .value { font-size:16px; }
+  .perf-item .label { font-size:10px; }
+
+  /* 图表缩小 */
+  .chart-container { height:240px; }
+
+  /* 表格横向滚动 */
+  .table-wrapper { max-height:300px; }
+  .trade-table { font-size:11px; }
+  .trade-table th, .trade-table td { padding:6px 8px; }
+
+  /* 按钮 */
+  .btn-primary { padding:14px; font-size:15px; }
+  .export-btn { font-size:11px; padding:5px 10px; }
+
+  /* 配置区 */
+  .config-section { padding:12px; margin-bottom:12px; }
+  .config-section h3 { font-size:13px; }
+  .input-group label { font-size:12px; }
+  .input-group input, .input-group select { font-size:16px; padding:10px; }
+
+  /* 规则卡片 */
+  .rule-card { padding:10px; }
+  .rule-card .rule-title { font-size:14px; }
+  .rule-item select, .rule-item input { font-size:14px; padding:6px; }
+
+  /* 模式切换 */
+  .mode-switch { flex-wrap:wrap; }
+
+  /* 组合 tabs 可滑动 */
+  .stock-tabs { flex-wrap:nowrap; overflow-x:auto; }
+  .stock-tab { font-size:12px; padding:7px 12px; white-space:nowrap; }
+
+  /* 结果标题 */
+  .result-card h3 { font-size:14px; }
+
+  /* 欢迎页 */
+  .welcome-msg { padding:40px 12px; }
+  .welcome-msg .big-icon { font-size:40px; }
+  .welcome-msg h2 { font-size:16px; }
+
+  /* AI 响应区 */
+  .ai-response { font-size:13px; min-height:120px; }
+
+  /* 自动补全下拉 */
+  .stock-suggestions { max-height:160px; }
+  .stock-suggestion-item { padding:10px 12px; font-size:13px; }
+
+  /* 代码输入框 */
+  .stock-search-wrap input { font-size:16px !important; }
+
+  /* K线信号提示 */
+  .indicator-toggle label { font-size:11px; margin-right:6px; }
+}
+
+/* 超小屏 (iPhone SE 等) */
+@media (max-width:375px) {
+  .perf-grid { grid-template-columns: repeat(2, 1fr); }
+  .chart-container { height:200px; }
+  .export-btn { font-size:10px; }
 }
 
 /* 股票搜索自动补全 */
@@ -325,6 +432,7 @@ body {
 
 <div class="main-container">
   <!-- 左侧配置栏 -->
+  <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
   <div class="sidebar" id="sidebar">
     <!-- 股票代码 -->
     <div class="config-section" id="section-stock">
