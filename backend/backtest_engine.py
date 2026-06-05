@@ -74,6 +74,10 @@ def run_backtest(df, rules_config: dict, initial_capital: float = 100000, base_s
     cash = initial_capital
     shares = (base_shares // 100) * 100  # 底仓对齐到整手
 
+    # 已投入资金追踪
+    total_buy_amount = 0  # 累计买入金额
+    total_realized_pnl = 0  # 累计已实现盈亏
+
     # 计算初始总价值（底仓按首日收盘价估值）
     first_close = float(df.iloc[0]["close"])
     base_position_value = shares * first_close
@@ -249,6 +253,7 @@ def run_backtest(df, rules_config: dict, initial_capital: float = 100000, base_s
 
                 cash -= trade_amount
                 shares += buy_shares
+                total_buy_amount += trade_amount
                 signal = 1
 
                 if isinstance(date, str):
@@ -377,7 +382,9 @@ def run_backtest(df, rules_config: dict, initial_capital: float = 100000, base_s
             "sharpe_ratio": round(sharpe, 4),
             "win_rate": round(win_rate * 100, 2),
             "total_trades": total_trades,
-            "win_trades": win_trades
+            "win_trades": win_trades,
+            "total_buy_amount": round(total_buy_amount, 2),
+            "roic": round((final_capital - initial_total_value) / total_buy_amount * 100, 2) if total_buy_amount > 0 else 0
         }
     }
 

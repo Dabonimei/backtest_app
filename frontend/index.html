@@ -426,6 +426,7 @@ body {
   <div class="mode-switch">
     <button class="mode-btn active" onclick="switchMode('single', event)">📊 单标回测</button>
     <button class="mode-btn" onclick="switchMode('combo', event)">📋 组合回测</button>
+    <button class="mode-btn" onclick="switchMode('extreme', event)">⚡ 极端回测</button>
     <button class="ai-toggle-btn" onclick="toggleAIPanel()" title="AI助手">AI助手</button>
     </div>
 </div>
@@ -450,6 +451,14 @@ body {
 000858
 000568</textarea>
       </div>
+      <div class="input-group" id="extreme-stock-input" style="display:none;">
+        <label>输入A股代码或名称</label>
+        <div class="stock-search-wrap">
+          <input type="text" id="extremeStockCode" placeholder="输入代码或名称搜索..." autocomplete="off" oninput="searchExtremeStock()" onfocus="searchExtremeStock()">
+          <div class="stock-suggestions" id="extremeStockSuggestions"></div>
+        </div>
+        <p style="font-size:11px;color:#8b8fa3;margin-top:4px;">自动用RSI(6)周线历史最低10次买入、最高10次卖出，每次100股</p>
+      </div>
     </div>
 
     <!-- 回测区间 -->
@@ -458,7 +467,7 @@ body {
       <div class="input-row">
         <div class="input-group">
           <label>开始日期</label>
-          <input type="date" id="startDate" value="2020-01-01" min="2000-01-01">
+          <input type="date" id="startDate" value="2020-01-01" min="2018-01-01">
         </div>
         <div class="input-group">
           <label>结束日期</label>

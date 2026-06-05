@@ -1,12 +1,14 @@
 """
 数据获取模块
-- 主数据源: tushare (token 已内置)
-- 备用数据源: 东方财富
-- 兜底数据源: 模拟数据
+- 主数据源: alpha_engine 本地数据库 (alpha.db)
+- 备用数据源: tushare
+- 兜底数据源: 东方财富 / 模拟数据
 """
 import os
+import sqlite3
 import pandas as pd
 from typing import Optional
+from pathlib import Path
 
 # 清除系统代理设置，避免代理阻断 tushare / requests 的网络请求
 for _key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"):
@@ -17,6 +19,11 @@ _data_cache: dict = {}
 
 # Tushare token
 TUSHARE_TOKEN = "2876ea85cb005fb5fa17c809a98174f2d5aae8b1f830110a5ead6211"
+
+# alpha_engine 本地数据库路径
+_ALPHA_DB_PATH = Path(r"C:\Users\Dabo\项目集合\alpha_engine\alpha.db")
+if not _ALPHA_DB_PATH.exists():
+    _ALPHA_DB_PATH = None
 
 # Tushare pro 实例（延迟初始化）
 _ts_pro = None
@@ -188,35 +195,36 @@ def fetch_kline_backup(code: str, freq: str = "daily", start_date: str = "2010-0
         return None
 
 
-def generate_sample_data(code: str, freq: str = "daily", n: int = 500) -> pd.DataFrame:
+def generate_sample_data(code: str, freq: str = "daily", start_date: str = "2020-01-01", end_date: str = "2025-12-31") -> pd.DataFrame:
     """
     生成模拟数据（当所有在线数据源都不可用时使用）
-    模拟真实股价走势，包含趋势、波动、超买超卖区间
     """
     import numpy as np
     from datetime import datetime, timedelta
-    
+
     seed_val = hash(code) % 2**31
     np.random.seed(seed_val)
-    
+
+    # 解析日期范围
+    s = datetime.strptime(start_date, "%Y-%m-%d")
+    e = datetime.strptime(end_date, "%Y-%m-%d")
+
     dates = []
     if freq == "daily":
-        d = datetime(2020, 1, 1)
-        trading_days = 0
-        while trading_days < n:
+        d = s
+        while d <= e:
             if d.weekday() < 5:
                 dates.append(d)
-                trading_days += 1
             d += timedelta(days=1)
     else:
-        d = datetime(2020, 1, 1)
-        weeks = 0
-        while weeks < n:
-            if d.weekday() == 4:
+        d = s
+        while d <= e:
+            if d.weekday() == 4:  # 周五
                 dates.append(d)
-                weeks += 1
             d += timedelta(days=1)
-    
+
+    n = len(dates)
+
     segments = [
         ("uptrend", n // 5),
         ("volatile_up", n // 5),
@@ -275,35 +283,102 @@ def generate_sample_data(code: str, freq: str = "daily", n: int = 500) -> pd.Dat
     return pd.DataFrame(rows)
 
 
+def _code_to_ts_code(code: str) -> str:
+    """将纯数字代码转为 tushare 格式"""
+    if "." in code:
+        return code
+    if code.startswith("6") or code.startswith("688"):
+        return f"{code}.SH"
+    return f"{code}.SZ"
+
+
+def _fetch_from_alpha_db(code: str, freq: str, start_date: str, end_date: str) -> Optional[pd.DataFrame]:
+    """从 alpha_engine 本地数据库获取数据"""
+    if _ALPHA_DB_PATH is None:
+        return None
+    try:
+        ts_code = _code_to_ts_code(code)
+        conn = sqlite3.connect(str(_ALPHA_DB_PATH))
+        if freq == "weekly":
+            df = pd.read_sql_query(
+                "SELECT trade_date as date, open, high, low, close, volume "
+                "FROM weekly_price WHERE ts_code = ? AND trade_date >= ? AND trade_date <= ? "
+                "ORDER BY trade_date",
+                conn, params=(ts_code, start_date.replace("-", ""), end_date.replace("-", ""))
+            )
+        else:
+            conn.close()
+            return None
+        conn.close()
+        if df is not None and not df.empty:
+            df["date"] = pd.to_datetime(df["date"], format="%Y%m%d")
+            # 填充缺失的数值列
+            for col in ["volume", "amount"]:
+                if col in df.columns:
+                    df[col] = df[col].fillna(0).astype(float)
+            return df
+    except Exception as e:
+        print(f"[{code}] alpha.db 读取失败: {e}")
+    return None
+
+
+def _get_name_from_alpha_db(code: str) -> Optional[str]:
+    """从 alpha_engine 本地数据库获取股票名称"""
+    if _ALPHA_DB_PATH is None:
+        return None
+    try:
+        ts_code = _code_to_ts_code(code)
+        conn = sqlite3.connect(str(_ALPHA_DB_PATH))
+        cursor = conn.execute("SELECT name FROM stock_basic WHERE ts_code = ?", (ts_code,))
+        row = cursor.fetchone()
+        conn.close()
+        if row:
+            return row[0]
+    except Exception:
+        pass
+    return None
+
+
 def fetch_kline(code: str, freq: str = "daily", start_date: str = "2010-01-01", end_date: str = "2025-12-31") -> Optional[dict]:
     """
     统一数据获取入口，自动切换数据源
-    优先级: tushare → 东方财富 → 模拟数据
-    
+    优先级: alpha.db(本地) → tushare → 东方财富 → 模拟数据
+
     返回 dict 格式（方便 JSON 序列化）
     """
-    # 1. 主数据源: tushare
-    df = fetch_kline_tushare(code, freq, start_date, end_date)
-    
-    # 2. 备用: 东方财富
-    if df is None:
+    df = None
+
+    # 1. 优先使用 alpha_engine 本地数据库
+    df = _fetch_from_alpha_db(code, freq, start_date, end_date)
+    if df is not None and not df.empty:
+        print(f"[{code}] 使用本地 alpha.db 数据 ({len(df)}条)")
+
+    # 2. tushare
+    if df is None or df.empty:
+        df = fetch_kline_tushare(code, freq, start_date, end_date)
+
+    # 3. 东方财富
+    if df is None or df.empty:
         print(f"[{code}] tushare 失败，尝试东方财富接口...")
         df = fetch_kline_backup(code, freq, start_date, end_date)
-    
-    # 3. 兜底: 模拟数据
+
+    # 4. 兜底: 模拟数据
     if df is None or df.empty:
         print(f"[{code}] 所有在线数据源失败，使用模拟数据")
-        df = generate_sample_data(code, freq, n=300 if freq == "daily" else 120)
+        df = generate_sample_data(code, freq, start_date, end_date)
 
     if df is None or df.empty:
         return None
+
+    # 填充缺失值
+    df = df.fillna(0)
 
     # 转换为 dict 列表
     records = df.to_dict(orient="records")
     for r in records:
         if "date" in r and hasattr(r["date"], "strftime"):
             r["date"] = r["date"].strftime("%Y-%m-%d")
-    
+
     return {
         "code": code,
         "freq": freq,
@@ -313,7 +388,12 @@ def fetch_kline(code: str, freq: str = "daily", start_date: str = "2010-01-01", 
 
 
 def get_stock_name(code: str) -> str:
-    """获取股票名称（通过 tushare）"""
+    """获取股票名称（优先 alpha.db，备用 tushare）"""
+    # 1. 先查本地数据库
+    name = _get_name_from_alpha_db(code)
+    if name:
+        return name
+    # 2. tushare
     try:
         pro = _get_ts_pro()
         ts_code = _code_to_tushare(code)

@@ -28,6 +28,15 @@ function switchMode(mode, evt) {
 
   document.getElementById('single-stock-input').style.display = mode === 'single' ? '' : 'none';
   document.getElementById('combo-stock-input').style.display = mode === 'combo' ? '' : 'none';
+  document.getElementById('extreme-stock-input').style.display = mode === 'extreme' ? '' : 'none';
+
+  // 极端模式隐藏不需要的配置区
+  const hideSections = document.querySelectorAll('.config-section');
+  hideSections.forEach(s => {
+    if (s.querySelector('h3') && (s.querySelector('h3').textContent.includes('指标') || s.querySelector('h3').textContent.includes('规则'))) {
+      s.style.display = mode === 'extreme' ? 'none' : '';
+    }
+  });
 
   // 清空结果
   document.getElementById('welcomeMsg').style.display = '';
@@ -110,6 +119,120 @@ document.addEventListener('click', function(e) {
 });
 
 fetchStockList();
+
+// 极端回测股票搜索
+function searchExtremeStock() {
+  const input = document.getElementById('extremeStockCode');
+  const dropdown = document.getElementById('extremeStockSuggestions');
+  const query = input.value.trim().toLowerCase();
+  if (!query || stockList.length === 0) { dropdown.classList.remove('show'); return; }
+  const matches = stockList.filter(s => s.code.includes(query) || s.name.toLowerCase().includes(query)).slice(0, 30);
+  if (matches.length === 0) { dropdown.classList.remove('show'); return; }
+  dropdown.innerHTML = matches.map((s, i) =>
+    '<div class="stock-suggestion-item' + (i === 0 ? ' active' : '') + '" onclick="selectExtremeStock(\'' + s.code + '\')"><span class="scode">' + s.code + '</span><span class="sname">' + s.name + '</span></div>'
+  ).join('');
+  dropdown.classList.add('show');
+}
+
+function selectExtremeStock(code) {
+  document.getElementById('extremeStockCode').value = code;
+  document.getElementById('extremeStockSuggestions').classList.remove('show');
+}
+
+async function runExtremeBacktest() {
+  const code = document.getElementById('extremeStockCode').value.trim();
+  if (!code) { alert('请输入股票代码'); return; }
+
+  const requestData = {
+    code: code,
+    start_date: document.getElementById('startDate').value,
+    end_date: document.getElementById('endDate').value,
+    initial_capital: parseFloat(document.getElementById('initialCapital').value) || 50000
+  };
+
+  showLoading('正在计算极端回测...');
+  document.getElementById('runBtn').disabled = true;
+
+  try {
+    const resp = await fetch(API_BASE + '/api/backtest/extreme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requestData)
+    });
+    if (!resp.ok) { const err = await resp.json(); throw new Error(err.detail || '回测失败'); }
+    const data = await resp.json();
+    window._lastBacktestResult = data;
+    renderExtremeResult(data);
+  } catch (err) {
+    showError(err.message);
+  } finally {
+    hideLoading();
+    document.getElementById('runBtn').disabled = false;
+  }
+}
+
+function renderExtremeResult(data) {
+  if (equityChart) { equityChart.destroy(); equityChart = null; }
+  if (klineChart) { klineChart.destroy(); klineChart = null; }
+  document.getElementById('welcomeMsg').style.display = 'none';
+  const container = document.getElementById('resultsContainer');
+  const perf = data.performance;
+
+  const eventsHtml = (data.events || []).map(e => {
+    const cls = e.type === 'buy' ? 'trade-type-buy' : 'trade-type-sell';
+    const label = e.type === 'buy' ? '买入' : e.type === 'sell_force' ? '强制卖出' : '卖出';
+    return `<tr><td>${e.date}</td><td class="${cls}">${label}</td><td>${e.price.toFixed(2)}</td><td>100</td><td>${(e.price*100).toFixed(0)}</td><td>RSI(6)=${e.rsi.toFixed(1)}</td></tr>`;
+  }).join('');
+
+  container.innerHTML = `
+    <div style="margin-bottom:20px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <h2 style="color:#fff;font-size:18px;">${data.code} ${data.name} · 极端回测 · 周线</h2>
+      <div style="display:flex;gap:8px;">
+        <button class="export-btn" onclick="saveToHTML()">💾 保存报告</button>
+        <button class="export-btn" onclick="pushToFeishu()">📤 飞书推送</button>
+      </div>
+    </div>
+    <p style="color:#8b8fa3;font-size:13px;margin-bottom:16px;">RSI(6)周线历史最低10次买入 + 最高10次卖出，每次100股</p>
+    <div class="perf-grid">
+      <div class="perf-item"><div class="label">总收益率</div><div class="value ${perf.total_return >= 0 ? 'positive' : 'negative'}">${perf.total_return >= 0 ? '+' : ''}${perf.total_return}%</div></div>
+      <div class="perf-item"><div class="label">最终权益</div><div class="value neutral">¥${(perf.final_capital||0).toLocaleString()}</div></div>
+      <div class="perf-item"><div class="label">初始资金</div><div class="value neutral">¥${(perf.initial_capital||0).toLocaleString()}</div></div>
+      <div class="perf-item"><div class="label">买入次数</div><div class="value neutral">${data.buy_count}</div></div>
+      <div class="perf-item"><div class="label">卖出次数</div><div class="value neutral">${data.sell_count}</div></div>
+      <div class="perf-item"><div class="label">剩余持股</div><div class="value neutral">${data.final_shares}股</div></div>
+    </div>
+    <div class="result-card">
+      <h3>💰 权益曲线</h3>
+      <div class="chart-container"><canvas id="equityChart"></canvas></div>
+    </div>
+    <div class="result-card">
+      <h3>📊 K线图 + 买卖信号</h3>
+      <div class="chart-container"><canvas id="klineChart"></canvas></div>
+      <div style="display:flex;gap:16px;font-size:12px;color:#8b8fa3;margin-top:8px;">
+        <span>🔴 买入</span><span>🟢 卖出</span>
+      </div>
+    </div>
+    <div class="result-card">
+      <h3>📋 交易事件（按时间顺序）</h3>
+      <div class="table-wrapper" style="max-height:500px;">
+        <table class="trade-table">
+          <thead><tr><th>日期</th><th>方向</th><th>价格</th><th>数量</th><th>金额</th><th>RSI</th></tr></thead>
+          <tbody>${eventsHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      if (data.equity_curve && data.equity_curve.length > 0) {
+        renderEquityChart(data.equity_curve);
+      }
+      if (data.kline_data && data.kline_data.length > 0) {
+        renderKlineChart(data.kline_data);
+      }
+    }, 200);
+  });
+}
 
 function switchSellMode() {
   const mode = document.getElementById('sellMode').value;
@@ -470,6 +593,8 @@ async function runBacktest() {
   
   if (currentMode === 'single') {
     await runSingleBacktest(rules);
+  } else if (currentMode === 'extreme') {
+    await runExtremeBacktest();
   } else {
     await runComboBacktest(rules);
   }
@@ -603,6 +728,7 @@ function renderSingleResult(data) {
       <div style="display:flex;gap:8px;">
         <button class="export-btn" onclick="saveToHTML()" title="保存回测报告到本地">💾 保存报告</button>
         <button class="export-btn" onclick="pushToFeishu()" title="推送到飞书机器人">📤 飞书推送</button>
+        <button class="export-btn" id="optimizeBtn" onclick="runOptimize()" title="网格搜索最优RSI参数">🔍 优化参数</button>
       </div>
     </div>
     ${buildPerfGrid(perf)}
@@ -694,6 +820,7 @@ function renderStockDetail(data) {
       <div style="display:flex;gap:8px;">
         <button class="export-btn" onclick="saveToHTML()" title="保存回测报告到本地">💾 保存报告</button>
         <button class="export-btn" onclick="pushToFeishu()" title="推送到飞书机器人">📤 飞书推送</button>
+        <button class="export-btn" id="optimizeBtn" onclick="runOptimize()" title="网格搜索最优RSI参数">🔍 优化参数</button>
       </div>
     </div>
     ${buildPerfGrid(perf)}
@@ -748,6 +875,15 @@ function buildPerfGrid(perf) {
         <div class="label">交易次数</div>
         <div class="value neutral">${perf.total_trades}</div>
       </div>
+      ${perf.roic !== undefined ? `
+      <div class="perf-item">
+        <div class="label">已投本金</div>
+        <div class="value neutral">¥${(perf.total_buy_amount || 0).toLocaleString()}</div>
+      </div>
+      <div class="perf-item">
+        <div class="label">投入资金收益率</div>
+        <div class="value ${perf.roic >= 0 ? 'positive' : 'negative'}">${perf.roic >= 0 ? '+' : ''}${perf.roic}%</div>
+      </div>` : ''}
     </div>
   `;
 }
@@ -1129,10 +1265,17 @@ async function pushToFeishu() {
   const freqLabel = data.freq === 'daily' ? '日线' : '周线';
   const trend = perf.total_return >= 0 ? '📈' : '📉';
 
-  // 取最近10笔交易
-  const recentTrades = (data.result.trades || []).slice(-10)
-    .map(t => `${t.date} ${t.type} ${t.price.toFixed(2)}x${t.shares} ${t.reason}`)
-    .join('\n');
+  // 全部交易记录
+  const allTrades = data.result.trades || [];
+  let tradesText = allTrades.map(t => `${t.date} ${t.type} ${t.price.toFixed(2)}x${t.shares}股 ${t.amount.toFixed(0)}元 ${t.reason}`).join('\n');
+
+  // 飞书单条消息约 20KB 限制，超过 4000 字截断
+  if (tradesText.length > 4000) {
+    tradesText = allTrades.slice(0, 30).map(t => `${t.date} ${t.type} ${t.price.toFixed(2)}x${t.shares}股 ${t.amount.toFixed(0)}元 ${t.reason}`).join('\n');
+    tradesText += `\n...共${allTrades.length}笔交易，仅显示前30笔`;
+  }
+
+  const roicLine = perf.roic !== undefined ? `\n**投入资金收益率**: ${perf.roic >= 0 ? '+' : ''}${perf.roic}%（已投本金 ¥${(perf.total_buy_amount || 0).toLocaleString()}）` : '';
 
   const text = `${trend} **A股回测报告**
 **股票**: ${data.code} ${data.name} (${freqLabel})
@@ -1141,8 +1284,8 @@ async function pushToFeishu() {
 **最大回撤**: -${perf.max_drawdown}%
 **夏普比率**: ${perf.sharpe_ratio}
 **胜率**: ${perf.win_rate}%
-**交易次数**: ${perf.total_trades}
-${recentTrades ? '\n**最近交易**:\n' + recentTrades : ''}
+**交易次数**: ${perf.total_trades}${roicLine}
+${allTrades.length > 0 ? '\n**全部交易**:\n' + tradesText : ''}
 ---
 A股回测系统 · ${new Date().toLocaleString('zh-CN')}`;
 
@@ -1160,6 +1303,105 @@ A股回测系统 · ${new Date().toLocaleString('zh-CN')}`;
     }
   } catch (err) {
     alert('飞书推送失败: ' + err.message);
+  }
+}
+
+// ==================== 参数优化 ====================
+
+async function runOptimize() {
+  const btn = document.getElementById('optimizeBtn');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = '⏳ 优化中...';
+
+  const buyParams = getBuyParams();
+  const sellParams = getSellParams();
+
+  const reqBody = {
+    code: document.getElementById('stockCode').value.trim(),
+    start_date: document.getElementById('startDate').value,
+    end_date: document.getElementById('endDate').value,
+    freq: document.getElementById('freqSelect').value,
+    initial_capital: parseFloat(document.getElementById('initialCapital').value) || 50000,
+    base_shares: parseInt(document.getElementById('baseShares').value) || 0,
+    buy_mode: buyParams.buy_mode,
+    buy_value: buyParams.buy_value,
+    sell_mode: sellParams.sell_mode,
+    sell_value: sellParams.sell_value,
+    indicator: 'RSI',
+    indicator_params: { period: 6 },
+    buy_min: 10,
+    buy_max: 40,
+    sell_min: 60,
+    sell_max: 90,
+    step: 5
+  };
+
+  try {
+    const resp = await fetch(API_BASE + '/api/backtest/optimize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reqBody)
+    });
+
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.detail || '优化失败');
+    }
+
+    const data = await resp.json();
+    showOptimizeResult(data);
+
+  } catch (err) {
+    alert('参数优化失败: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔍 优化参数';
+  }
+}
+
+function showOptimizeResult(data) {
+  const best = data.best;
+  if (!best) return;
+
+  const topRows = data.top_results.map((r, i) => {
+    const isBest = i === 0;
+    return '<tr style="' + (isBest ? 'background:rgba(58,111,247,0.1);' : '') + '">' +
+      '<td>' + (isBest ? '⭐ ' : '') + (i + 1) + '</td>' +
+      '<td>RSI ≤ ' + r.buy_below + '</td>' +
+      '<td>RSI ≥ ' + r.sell_above + '</td>' +
+      '<td style="color:' + (r.total_return >= 0 ? '#ef4444' : '#10b981') + ';">' + (r.total_return >= 0 ? '+' : '') + r.total_return + '%</td>' +
+      '<td>' + r.total_trades + '</td>' +
+      '<td>' + r.win_rate + '%</td>' +
+      '<td>' + r.max_drawdown + '%</td>' +
+      '</tr>';
+  }).join('');
+
+  const html = '<div class="result-card" id="optimizeCard">' +
+    '<h3>🔍 RSI参数优化结果 <span style="font-size:11px;color:#8b8fa3;font-weight:400;">(' + data.total_combinations + '种组合)</span>' +
+    '<button onclick="this.closest(\'.result-card\').remove()" style="float:right;background:none;border:none;color:#888;cursor:pointer;font-size:16px;">×</button></h3>' +
+    '<p style="font-size:13px;color:#8b8fa3;margin-bottom:12px;">' +
+    '最优参数: <b style="color:#fff;">RSI ≤ ' + best.buy_below + ' 买入，RSI ≥ ' + best.sell_above + ' 卖出</b>' +
+    ' | 收益: <b style="color:' + (best.total_return >= 0 ? '#ef4444' : '#10b981') + ';">' + (best.total_return >= 0 ? '+' : '') + best.total_return + '%</b>' +
+    ' | 交易: ' + best.total_trades + '次' +
+    '</p>' +
+    '<div class="table-wrapper" style="max-height:320px;">' +
+    '<table class="trade-table">' +
+    '<thead><tr><th>排名</th><th>买入条件</th><th>卖出条件</th><th>收益率</th><th>交易次数</th><th>胜率</th><th>最大回撤</th></tr></thead>' +
+    '<tbody>' + topRows + '</tbody>' +
+    '</table></div></div>';
+
+  // Insert after the perf grid
+  const container = document.getElementById('resultsContainer');
+  const existingCard = document.getElementById('optimizeCard');
+  if (existingCard) existingCard.remove();
+
+  // Find the first result-card and insert before it
+  const firstCard = container.querySelector('.result-card');
+  if (firstCard) {
+    firstCard.insertAdjacentHTML('beforebegin', html);
+  } else {
+    container.insertAdjacentHTML('afterbegin', html);
   }
 }
 
@@ -1308,6 +1550,20 @@ function init() {
   // 恢复飞书URL
   const savedFeishu = localStorage.getItem('feishu_webhook');
   if (savedFeishu) document.getElementById('feishuWebhook').value = savedFeishu;
+  // 自动更新结束日期到最新数据日期
+  fetchDataRange();
+}
+
+async function fetchDataRange() {
+  try {
+    const resp = await fetch(API_BASE + '/api/data/range');
+    if (resp.ok) {
+      const range = await resp.json();
+      document.getElementById('endDate').value = range.max_date;
+      document.getElementById('startDate').min = range.min_date;
+      document.getElementById('endDate').max = range.max_date;
+    }
+  } catch (e) { /* 忽略 */ }
 }
 
 // ESC 关闭建议列表
